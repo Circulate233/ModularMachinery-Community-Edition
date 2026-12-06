@@ -83,6 +83,7 @@ public class DynamicPattern {
         Set<EnumFacing> faces = getTrueFacing(ctrlFace);
 
         Map<EnumFacing, Integer> matchResults = new EnumMap<>(EnumFacing.class);
+        BlockPos firstMismatch = null;
 
         BlockPos facingOffset = ctrlPos.add(getStructureSizeOffsetStart(ctrlFace));
 
@@ -104,14 +105,16 @@ public class DynamicPattern {
 //                }
 //            }
 
-            int size = matchesSize(ctrl, oldState, ctrlFace, facingOffset, pattern, patternEnd);
-            if (size >= minSize) {
-                matchResults.put(face, size);
+            SizeMatchResult result = matchesSize(ctrl, oldState, ctrlFace, facingOffset, pattern, patternEnd);
+            if (result.size() >= minSize) {
+                matchResults.put(face, result.size());
+            } else if (firstMismatch == null) {
+                firstMismatch = result.mismatchPosition();
             }
         }
 
         if (matchResults.isEmpty()) {
-            return new MatchResult(0, null);
+            return new MatchResult(0, null, firstMismatch);
         }
 
         // Return the maximum size.
@@ -122,14 +125,14 @@ public class DynamicPattern {
                            .orElseGet(() -> new MatchResult(0, null));
     }
 
-    private int matchesSize(final TileMultiblockMachineController ctrl,
-                            final boolean oldState,
-                            final EnumFacing face,
-                            final BlockPos facingOffset,
-                            final TaggedPositionBlockArray pattern,
-                            @Nullable final TaggedPositionBlockArray patternEnd) {
+    private SizeMatchResult matchesSize(final TileMultiblockMachineController ctrl,
+                                       final boolean oldState,
+                                       final EnumFacing face,
+                                       final BlockPos facingOffset,
+                                       final TaggedPositionBlockArray pattern,
+                                       @Nullable final TaggedPositionBlockArray patternEnd) {
         if (pattern == null) {
-            return 0;
+            return new SizeMatchResult(0, null);
         }
 
         BlockPos offset = facingOffset;
@@ -142,24 +145,32 @@ public class DynamicPattern {
                 first = false;
             }
 
-            if (pattern.matches(ctrl.getWorld(), offset, oldState, null)) {
+            BlockPos mismatch = pattern.getFirstMismatchPosition(ctrl.getWorld(), offset, oldState, null);
+            if (mismatch == null) {
                 size++;
                 if (size > maxSize) {
-                    return 0;
+                    return new SizeMatchResult(0, offset);
                 }
             } else {
-                if (patternEnd != null && !patternEnd.matches(ctrl.getWorld(), offset, oldState, null)) {
-                    offset = offset.subtract(getStructureSizeOffset(face));
-                    // Prevent overlapping structures.
-                    if (!patternEnd.matches(ctrl.getWorld(), offset, oldState, null)) {
-                        return 0;
+                if (patternEnd != null) {
+                    BlockPos endMismatch = patternEnd.getFirstMismatchPosition(ctrl.getWorld(), offset, oldState, null);
+                    if (endMismatch != null) {
+                        offset = offset.subtract(getStructureSizeOffset(face));
+                        // Prevent overlapping structures.
+                        if (patternEnd.getFirstMismatchPosition(ctrl.getWorld(), offset, oldState, null) != null) {
+                            return new SizeMatchResult(0, size < minSize ? mismatch : endMismatch);
+                        }
+                        size--;
                     }
-                    size--;
                 }
-                break;
+                // A terminating mismatch is only an error when the resulting size is below the minimum.
+                return new SizeMatchResult(size, mismatch);
             }
         }
-        return size;
+    }
+
+    @Desugar
+    private record SizeMatchResult(int size, @Nullable BlockPos mismatchPosition) {
     }
 
     public void addPatternToBlockArray(BlockArray toAdd, int maxSize, EnumFacing patternOffset, EnumFacing facing) {
@@ -378,7 +389,11 @@ public class DynamicPattern {
     }
 
     @Desugar
-    public record MatchResult(int size, EnumFacing matchFacing) {
+    public record MatchResult(int size, EnumFacing matchFacing, @Nullable BlockPos mismatchPosition) {
+
+        public MatchResult(int size, EnumFacing matchFacing) {
+            this(size, matchFacing, null);
+        }
 
         /**
          * @return the dynamic structure size, may be 0.

@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 
 import java.util.ArrayList;
@@ -119,6 +120,16 @@ public class GuiMachineController extends GuiContainerBase<ContainerController> 
         } else {
             drawnHead = I18n.format("gui.controller.structure", I18n.format("gui.controller.structure.none"));
             fr.drawStringWithShadow(drawnHead, offsetX, offsetY, 0xFFFFFF);
+            BlockPos mismatch = controller.getFirstStructureMismatch();
+            if (mismatch != null) {
+                offsetY += 15;
+                String mismatchText = I18n.format("gui.controller.structure.mismatch") +
+                    " X: " + mismatch.getX() + ", Y: " + mismatch.getY() + ", Z: " + mismatch.getZ();
+                for (String draw : fr.listFormattedStringToWidth(mismatchText, MathHelper.floor(135 * (1 / scale)))) {
+                    fr.drawStringWithShadow(draw, offsetX, offsetY, 0xFF5555);
+                    offsetY += 10;
+                }
+            }
         }
         offsetY += 15;
 

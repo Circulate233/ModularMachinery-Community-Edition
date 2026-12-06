@@ -161,6 +161,8 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
     protected       long                                     executeGroupId             = -1;
     protected       Object                                   animationFactory           = null;
     protected       boolean                                  loaded                     = false;
+    @Nullable
+    private volatile BlockPos firstStructureMismatch = null;
 
     public TileMultiblockMachineController() {
         this.inventory = buildInventory();
@@ -372,6 +374,24 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
         return this.foundMachine != null && this.foundPattern != null;
     }
 
+    @Nullable
+    public BlockPos getFirstStructureMismatch() {
+        return isStructureFormed() ? null : firstStructureMismatch;
+    }
+
+    private void recordStructureMismatch(@Nullable BlockPos mismatch) {
+        if (firstStructureMismatch == null && mismatch != null) {
+            firstStructureMismatch = mismatch.toImmutable();
+        }
+    }
+
+    private boolean matchesStructurePattern(TaggedPositionBlockArray pattern, boolean oldState,
+                                            @Nullable Map<BlockPos, List<BlockArray.BlockInformation>> replacements) {
+        BlockPos mismatch = pattern.getFirstMismatchPosition(getWorld(), getPos(), oldState, replacements);
+        recordStructureMismatch(mismatch);
+        return mismatch == null;
+    }
+
     protected void resetMachine(boolean clearData) {
         if (clearData) {
             setControllerStatus(CraftingStatus.MISSING_STRUCTURE);
@@ -421,7 +441,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
             replacements = replacements.rotateYCCW();
         }
 
-        if (pattern.matches(getWorld(), getPos(), false, replacements) && matchesDynamicPatternRotation(machine, rotation)) {
+        if (matchesStructurePattern(pattern, false, replacements) && matchesDynamicPatternRotation(machine, rotation)) {
             this.foundPattern = pattern;
             this.foundMachine = machine;
             this.foundReplacements = replacements;
@@ -436,6 +456,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
             DynamicPattern pattern = status.pattern();
             DynamicPattern.MatchResult result = pattern.matches(this, true, controllerRotation);
             if (!result.isMatched()) {
+                recordStructureMismatch(result.mismatchPosition());
                 return false;
             }
         }
@@ -459,6 +480,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
                     dynamicPattern, matchResult.matchFacing(), matchResult.size())
                 );
             } else {
+                recordStructureMismatch(matchResult.mismatchPosition());
                 return false;
             }
         }
@@ -529,7 +551,12 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
         // 可能会提高一些性能开销，但是玩家体验更加重要。
         // Check if a block of a chunk in a multiblock structure is unloaded, so that some important recipes do not fail to run.
         // It may raise some performance overhead, but the player experience is more important.
-        if (!checkStructure()) {
+        BlockPos previousMismatch = firstStructureMismatch;
+        boolean chunksLoaded = checkStructure();
+        if (!Objects.equals(previousMismatch, firstStructureMismatch)) {
+            markForUpdateSync();
+        }
+        if (!chunksLoaded) {
             if (getControllerStatus() != CraftingStatus.CHUNK_UNLOADED) {
                 setControllerStatus(CraftingStatus.CHUNK_UNLOADED);
                 markNoUpdateSync();
@@ -596,6 +623,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
     }
 
     protected void onStructureFormed() {
+        firstStructureMismatch = null;
         new MachineStructureFormedEvent(this).postEvent();
         new MachineStructureUpdateEvent(this).postEvent();
 
@@ -666,6 +694,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
         }
 
         lastStructureCheckTick = ticksExisted;
+        firstStructureMismatch = null;
 
         if (isStructureFormed()) {
             BlockPos ctrlPos = getPos();
@@ -676,7 +705,7 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
             if (this.foundMachine.isRequiresBlueprint() && !this.foundMachine.equals(getBlueprintMachine())) {
                 resetMachine(true);
             } else if (
-                !foundPattern.matches(getWorld(), ctrlPos, true, this.foundReplacements) ||
+                !matchesStructurePattern(foundPattern, true, this.foundReplacements) ||
                     !matchesDynamicPattern(foundMachine)) {
                 resetMachine(true);
             }
@@ -1386,6 +1415,8 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
         }
 
         readMachineNBT(compound);
+        firstStructureMismatch = !isStructureFormed() && compound.hasKey("firstStructureMismatch", Constants.NBT.TAG_LONG)
+            ? BlockPos.fromLong(compound.getLong("firstStructureMismatch")) : null;
 
         if (loaded && world.isRemote) {
             ClientProxy.clientScheduler.addRunnable(() -> {
@@ -1402,6 +1433,12 @@ public abstract class TileMultiblockMachineController extends TileEntityRestrict
     public void writeCustomNBT(NBTTagCompound compound) {
         super.writeCustomNBT(compound);
 
+        BlockPos mismatch = getFirstStructureMismatch();
+        if (mismatch != null) {
+            compound.setLong("firstStructureMismatch", mismatch.toLong());
+        } else {
+            compound.removeTag("firstStructureMismatch");
+        }
         compound.setTag("items", this.inventory.writeNBT());
 
         if (this.owner != null) {

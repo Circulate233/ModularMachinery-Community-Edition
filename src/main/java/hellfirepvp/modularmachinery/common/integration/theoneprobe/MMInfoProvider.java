@@ -30,6 +30,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 
@@ -74,6 +75,11 @@ public class MMInfoProvider implements IProbeInfoProvider {
             stateBox.text(TextFormatting.GREEN + "{*top.machine.structure.found*}");
         } else {
             stateBox.text(TextFormatting.RED + "{*top.machine.structure.none*}");
+            BlockPos mismatch = machine.getFirstStructureMismatch();
+            if (mismatch != null) {
+                stateBox.text(TextFormatting.RED + "{*gui.controller.structure.mismatch*}" +
+                    " X: " + mismatch.getX() + ", Y: " + mismatch.getY() + ", Z: " + mismatch.getZ());
+            }
             return;
         }
 

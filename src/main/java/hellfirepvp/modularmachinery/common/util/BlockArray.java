@@ -303,10 +303,12 @@ public class BlockArray {
     }
 
     public boolean matches(World world, BlockPos center, boolean oldState, @Nullable Map<BlockPos, List<BlockInformation>> modifierReplacementPattern) {
-//        if (pattern.size() >= 1500) {
-//            return matchesParallel(world, center, oldState, modifierReplacementPattern);
-//        }
+        return getFirstMismatchPosition(world, center, oldState, modifierReplacementPattern) == null;
+    }
 
+    /** Returns the first mismatching world position, or null when the pattern matches. Stops at the first failure. */
+    @Nullable
+    public BlockPos getFirstMismatchPosition(World world, BlockPos center, boolean oldState, @Nullable Map<BlockPos, List<BlockInformation>> modifierReplacementPattern) {
         patternCheck:
         for (Map.Entry<BlockPos, BlockInformation> entry : pattern.entrySet()) {
             BlockPos at = center.add(entry.getKey());
@@ -317,7 +319,7 @@ public class BlockArray {
 
             // Block is not match, and there are no replaceable blocks in the configuration, end check.
             if (modifierReplacementPattern == null || !modifierReplacementPattern.containsKey(entry.getKey())) {
-                return false;
+                return at;
             }
 
             // Check if the replacement block match.
@@ -328,9 +330,9 @@ public class BlockArray {
             }
 
             // All the above conditions are not valid, and the check fails.
-            return false;
+            return at;
         }
-        return true;
+        return null;
     }
 
     public boolean matchesParallel(World world, BlockPos center, boolean oldState, @Nullable Map<BlockPos, List<BlockInformation>> modifierReplacementPattern) {
@@ -359,26 +361,8 @@ public class BlockArray {
     }
 
     public BlockPos getRelativeMismatchPosition(World world, BlockPos center, @Nullable Map<BlockPos, List<BlockInformation>> modifierReplacementPattern) {
-        pattern:
-        for (Map.Entry<BlockPos, BlockInformation> entry : pattern.entrySet()) {
-            BlockPos at = center.add(entry.getKey());
-            if (entry.getValue().matches(world, at, false)) {
-                continue;
-            }
-
-            if (modifierReplacementPattern == null || !modifierReplacementPattern.containsKey(entry.getKey())) {
-                return entry.getKey();
-            }
-
-            for (BlockInformation info : modifierReplacementPattern.get(entry.getKey())) {
-                if (info.matches(world, at, false)) {
-                    continue pattern;
-                }
-            }
-
-            return entry.getKey();
-        }
-        return null;
+        BlockPos mismatch = getFirstMismatchPosition(world, center, false, modifierReplacementPattern);
+        return mismatch == null ? null : mismatch.subtract(center);
     }
 
     public BlockArray rotateYCCW() {

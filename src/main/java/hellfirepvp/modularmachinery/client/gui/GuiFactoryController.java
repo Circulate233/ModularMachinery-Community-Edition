@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.input.Mouse;
 
@@ -328,6 +329,16 @@ public class GuiFactoryController extends GuiContainerBase<ContainerFactoryContr
             drawnHead = I18n.format("gui.controller.structure", I18n.format("gui.controller.structure.none"));
             fr.drawStringWithShadow(drawnHead, offsetX, offsetY, 0xFFFFFF);
             offsetY += 15;
+            BlockPos mismatch = factory.getFirstStructureMismatch();
+            if (mismatch != null) {
+                String mismatchText = I18n.format("gui.controller.structure.mismatch") +
+                    " X: " + mismatch.getX() + ", Y: " + mismatch.getY() + ", Z: " + mismatch.getZ();
+                for (String draw : fr.listFormattedStringToWidth(mismatchText, MathHelper.floor(135 * (1 / FONT_SCALE)))) {
+                    fr.drawStringWithShadow(draw, offsetX, offsetY, 0xFF5555);
+                    offsetY += 10;
+                }
+                offsetY += 5;
+            }
         }
 
         return offsetY;
